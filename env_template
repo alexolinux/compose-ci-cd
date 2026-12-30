@@ -1,41 +1,50 @@
 #-- [ GLOBAL SYSTEM CONFIGURATION ] --
-USER=""                                     # Host user name
-USER_NAME=""                                # Internal user name (e.g. alex)
-HOST_UID=""                                 # result of `id -u`
-HOST_GID=""                                 # result of `id -g`
-TZ=""                                       # e.g. UTC, Europe/Lisbon, etc
-ARCH=""                                     # amd64 or arm64
+# Changing USER_NAME, HOST_UID, or HOST_GID requires rebuilding code-server (`docker compose build code-server`)
+USER_NAME="coder"                           # Internal container user name (e.g. alex)
+HOST_UID="1001"                             # result of `id -u` (default: 1000)
+HOST_GID="1001"                             # result of `id -g` (default: 1000)
+DOCKER_GID="999"                            # result of `stat -c '%g' /var/run/docker.sock`
+TZ="UTC"                                    # e.g. UTC, Europe/Lisbon, etc
+ARCH=""                                     # REQUIRED: amd64 or arm64
 
 # Local Storage Paths
 WORKSPACE="${HOME}/workspace"               # Host workspace path
 CONFIG="${HOME}/.config/microservices"      # Host config path
 
-#-- [ SHARED TOOL VERSIONS ] --
-TF_VERSION=""                               # https://github.com/hashicorp/terraform/releases
-KUBECTL_VERSION=""                          # https://github.com/kubernetes/kubectl/tags
-HELM_VERSION=""                             # https://github.com/helm/helm/releases
-AWS_CLI_VERSION=""                          # https://github.com/aws/aws-cli/tags
+# Persistent Git Identity (seeded once into ${CONFIG}/code-server-git/config)
+GIT_USER_NAME=""                            # e.g. Your Name
+GIT_USER_EMAIL=""                           # e.g. you@example.com
+
+#-- [ SHARED TOOL VERSIONS (REQUIRED) ] --
+TF_VERSION=""                               # e.g. 1.17.3 (no 'v') https://github.com/hashicorp/terraform/releases
+KUBECTL_VERSION=""                          # e.g. v1.38.0 (use v1.x.y, NOT v0.x.y!) https://kubernetes.io/releases/
+HELM_VERSION=""                             # e.g. v4.3.3 https://github.com/helm/helm/releases
+AWS_CLI_VERSION=""                          # e.g. 2.44.10 https://github.com/aws/aws-cli/tags
+GH_VERSION="2.108.0"                        # e.g. 2.108.0 https://github.com/cli/cli/releases
 
 #-- [ SERVICE: CODE-SERVER ] --
 # Source: https://hub.docker.com/r/codercom/code-server/tags
-CODE_VERSION=""                             # e.g. 4.112.0-bookworm
-CODE_PORT=""                                # e.g. 8081
+CODE_VERSION="bookworm"                     # e.g. 4.112.0-bookworm (default: bookworm)
+CODE_PORT=""                                # REQUIRED: e.g. 8081
 CODE_PASSWORD=""                            # Access password
+# Optional resource tuning (defaults already set for Pi 5 8GB)
+# CODE_MEM_LIMIT="3g"
+# CODE_CPUS="3.0"
+# CODE_NODE_OPTIONS="--max-old-space-size=1536"
 
 #-- [ SERVICE: JENKINS ] --
-JENKINS_VERSION="slim"                       # e.g. slim (recommended for multi-arch/Raspberry Pi)
-JENKINS_PORT=""                             # e.g. 8008
+JENKINS_VERSION="slim-jdk25"                # e.g. slim-jdk25 (matches docker-compose.yml default)
+JENKINS_PORT=""                             # REQUIRED: e.g. 8008
 JENKINS_AGENT_PORT=50000
+# Optional resource tuning (defaults already set for Pi 5 8GB)
+# JENKINS_MEM_LIMIT="2g"
+# JENKINS_CPUS="2.5"
+# JENKINS_JAVA_OPTS="-XX:MaxRAMPercentage=60.0 -XX:InitialRAMPercentage=25.0 -XX:ActiveProcessorCount=2 -Djava.awt.headless=true"
 
-#-- [ SERVICE: N8N ] --
-# Source: https://hub.docker.com/r/n8nio/n8n
-N8N_VERSION=""
-N8N_PORT=""
-N8N_HOST=""
-N8N_USER=""
-N8N_PASSWORD=""
-
-#-- [ OPTIONAL: GIT SERVICES ] --
-# GITEA_VERSION="latest"
+#-- [ OPTIONAL: GIT SERVICES (profile: git) ] --
+# Start with: docker compose --profile git up -d
+# GITEA_VERSION="latest-rootless"
 # GITEA_PORT="3000"
 # GITEA_SSH_PORT="2222"
+# GITEA_MEM_LIMIT="512m"
+# GITEA_CPUS="1.0"
