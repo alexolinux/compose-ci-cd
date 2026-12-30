@@ -1,104 +1,167 @@
 services:
+
+  # https://www.jenkins.io/doc/book/installing/docker/
+  jenkins:
+    # https://hub.docker.com/r/jenkins/jenkins/tags
+    mem_limit: "${JENKINS_MEM_LIMIT:-2g}"
+    memswap_limit: "${JENKINS_MEM_LIMIT:-2g}"
+    cpus: "${JENKINS_CPUS:-2.5}"
+    cpu_shares: 512
+    pids_limit: 512
+    stop_grace_period: 30s
+    image: jenkins-ci
+    container_name: jenkins
+    hostname: jenkins
+    restart: unless-stopped
+    group_add:
+      - "${DOCKER_GID:-999}"
+    networks:
+      - dev
+    build:
+      context: .
+      dockerfile: jenkins/Dockerfile
+      args:
+        ARCH: "${ARCH:?Set ARCH to amd64 or arm64 in .env}"
+        JENKINS_VERSION: "${JENKINS_VERSION:-slim-jdk25}"
+        TF_VERSION: "${TF_VERSION:?Set TF_VERSION in .env}"
+        KUBECTL_VERSION: "${KUBECTL_VERSION:?Set KUBECTL_VERSION in .env}"
+        HELM_VERSION: "${HELM_VERSION:?Set HELM_VERSION in .env}"
+        AWS_CLI_VERSION: "${AWS_CLI_VERSION:?Set AWS_CLI_VERSION in .env}"
+    environment:
+      - "TZ=${TZ:-UTC}"
+      - "JAVA_OPTS=${JENKINS_JAVA_OPTS:--XX:MaxRAMPercentage=60.0 -XX:InitialRAMPercentage=25.0 -XX:ActiveProcessorCount=2 -Djava.awt.headless=true}"
+    ports:
+      - "${JENKINS_PORT:?Set JENKINS_PORT in .env}:8080"
+      - "${JENKINS_AGENT_PORT:-50000}:50000"
+    volumes:
+      - "jenkins_home:/var/jenkins_home"
+      - "/var/run/docker.sock:/var/run/docker.sock"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/login"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 90s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
   # https://coder.com/docs/code-server/install#docker
   code-server:
     # https://hub.docker.com/r/codercom/code-server/tags
-    mem_limit: 2g
-    cpus: 2.0
+    init: true
+    mem_limit: "${CODE_MEM_LIMIT:-3g}"
+    memswap_limit: "${CODE_MEM_LIMIT:-3g}"
+    cpus: "${CODE_CPUS:-3.0}"
+    cpu_shares: 1024
+    pids_limit: 512
+    stop_grace_period: 20s
     image: code-server-ci
     container_name: code-server
     hostname: code-server
     restart: unless-stopped
     networks:
-      - xlocal
+      - dev
     build:
       context: .
       dockerfile: code-server/Dockerfile
       args:
-        ARCH: "${ARCH}"
-        CODE_VERSION: "${CODE_VERSION}"
-        TF_VERSION: "${TF_VERSION}"
-        KUBECTL_VERSION: "${KUBECTL_VERSION}"
-        HELM_VERSION: "${HELM_VERSION}"
-        AWS_CLI_VERSION: "${AWS_CLI_VERSION}"
-        HOST_UID: "${HOST_UID}"
-        HOST_GID: "${HOST_GID}"
+        ARCH: "${ARCH:?Set ARCH to amd64 or arm64 in .env}"
+        CODE_VERSION: "${CODE_VERSION:-bookworm}"
+        TF_VERSION: "${TF_VERSION:?Set TF_VERSION in .env}"
+        KUBECTL_VERSION: "${KUBECTL_VERSION:?Set KUBECTL_VERSION in .env}"
+        HELM_VERSION: "${HELM_VERSION:?Set HELM_VERSION in .env}"
+        AWS_CLI_VERSION: "${AWS_CLI_VERSION:?Set AWS_CLI_VERSION in .env}"
+        GH_VERSION: "${GH_VERSION:-2.108.0}"
+        HOST_UID: "${HOST_UID:-1000}"
+        HOST_GID: "${HOST_GID:-1000}"
         CONTAINER_USER: "${USER_NAME:-coder}"
     ports:
-      - "${CODE_PORT}:8080"
+      - "${CODE_PORT:?Set CODE_PORT in .env}:8080"
     volumes:
-      - "${CONFIG}/code-server:/home/${USER_NAME:-coder}/.config/code-server"
-      - "${HOME}/.local:/home/${USER_NAME:-coder}/.local"
+      - "code_server_config:/home/${USER_NAME:-coder}/.config/code-server"
+      - "code_server_git:/home/${USER_NAME:-coder}/.config/git"
+      - "code_server_gh:/home/${USER_NAME:-coder}/.config/gh"
+      - "code_server_ssh:/home/${USER_NAME:-coder}/.ssh"
+      - "code_server_data:/home/${USER_NAME:-coder}/.local/share/code-server"
       - "${WORKSPACE}:/home/${USER_NAME:-coder}/workspace"
-      - "${HOME}/.ssh:/home/${USER_NAME:-coder}/.ssh:ro"
-    user: "${HOST_UID}:${HOST_GID}"
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     environment:
-      - "TZ=${TZ}"
+      - "TZ=${TZ:-UTC}"
       - "HOME=/home/${USER_NAME:-coder}"
       - "SHELL=/bin/zsh"
-      - "UID=${HOST_UID}"
-      - "GID=${HOST_GID}"
-      - "DOCKER_USER=${USER}"
       - "PASSWORD=${CODE_PASSWORD}"
-      - "WORKSPACE=${WORKSPACE}"
+      - "WORKSPACE=/home/${USER_NAME:-coder}/workspace"
+      - "NODE_OPTIONS=${CODE_NODE_OPTIONS:---max-old-space-size=1536}"
+      - "GIT_USER_NAME=${GIT_USER_NAME:-}"
+      - "GIT_USER_EMAIL=${GIT_USER_EMAIL:-}"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
-  # https://www.jenkins.io/doc/book/installing/docker/
-  jenkins:
-    image: jenkins-ci
-    container_name: jenkins
-    hostname: jenkins
+  # https://docs.gitea.com/installation/install-with-docker/
+  # https://docs.gitea.com/installation/install-with-docker-rootless
+  # Optional local Git server (rootless) - start with: docker compose --profile git up -d
+  gitea:
+    profiles:
+      - git
+    mem_limit: "${GITEA_MEM_LIMIT:-512m}"
+    memswap_limit: "${GITEA_MEM_LIMIT:-512m}"
+    cpus: "${GITEA_CPUS:-1.0}"
+    cpu_shares: 256
+    pids_limit: 256
+    stop_grace_period: 20s
+    image: "gitea/gitea:${GITEA_VERSION:-latest-rootless}"
+    container_name: gitea
+    hostname: gitea
     restart: unless-stopped
     networks:
-      - xlocal
-    build:
-      context: .
-      dockerfile: jenkins/Dockerfile
-      args:
-        ARCH: "${ARCH}"
-        JENKINS_VERSION: "${JENKINS_VERSION:-latest-jdk21}"
-        TF_VERSION: "${TF_VERSION}"
-        KUBECTL_VERSION: "${KUBECTL_VERSION}"
-        HELM_VERSION: "${HELM_VERSION}"
-        AWS_CLI_VERSION: "${AWS_CLI_VERSION}"
-    ports:
-      - "${JENKINS_PORT}:8080"
-      - "${JENKINS_AGENT_PORT}:50000"
-    volumes:
-      - "jenkins_home:/var/jenkins_home"
-      - "/var/run/docker.sock:/var/run/docker.sock"
-
-  # https://docs.n8n.io/hosting/installation/docker/
-  n8n:
-    # https://hub.docker.com/r/n8nio/n8n
-    image: n8nio/n8n:${N8N_VERSION}
-    container_name: n8n
-    hostname: n8n
-    restart: unless-stopped
-    networks:
-      - xlocal
-    ports:
-      - "${N8N_PORT}:5678"
+      - dev
     environment:
-      - "TZ=${TZ}"
-      - "NODE_ENV=production"
-      - "N8N_HOST=${N8N_HOST}"
-      - "WEBHOOK_URL=https://${N8N_HOST}/"
-      - "N8N_PROTOCOL=https"
-      - "N8N_BASIC_AUTH_ACTIVE=true"
-      - "N8N_BASIC_AUTH_USER=${N8N_USER}"
-      - "N8N_BASIC_AUTH_PASSWORD=${N8N_PASSWORD}"
-      - "N8N_RUNNERS_ENABLED=false"
-      - "N8N_DIAGNOSTICS_ENABLED=false"
-      - "N8N_METRICS_ENABLED=false"
+      - "TZ=${TZ:-UTC}"
+      - "GITEA__database__DB_TYPE=sqlite3"
+      - "GITEA__server__SSH_PORT=${GITEA_SSH_PORT:-2222}"
+      - "GITEA__server__SSH_LISTEN_PORT=2222"
+    ports:
+      - "${GITEA_PORT:-3000}:3000"
+      - "${GITEA_SSH_PORT:-2222}:2222"
     volumes:
-      - "n8n_home:/home/node/.n8n"
+      - "gitea_data:/var/lib/gitea"
+      - "gitea_config:/etc/gitea"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/api/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
 volumes:
   jenkins_home:
     external: true
-  n8n_home:
-    external: true
+  code_server_config:
+  code_server_git:
+  code_server_gh:
+  code_server_ssh:
+  code_server_data:
+  gitea_data:
+  gitea_config:
 
 networks:
-  xlocal:
-    name: xlocal
+  dev:
+    name: dev
     driver: bridge
